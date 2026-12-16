@@ -1,0 +1,114 @@
+extends layout
+
+block content
+  .container-fluid
+    .row
+      nav.col-md-3.col-lg-2.sidebar.p-3
+        h5.fw-bold.mb-4 Waste Collect
+        a(href="/dashboard") Tổng quan
+        a(href="/points") Điểm thu gom
+        a(href="/routes") Lịch tuyến
+        a.active(href="/requests") Yêu cầu thu gom
+        a(href="/records") Khối lượng & Thống kê
+        hr.border-light
+        button.btn.btn-outline-light.btn-sm.w-100(onclick="logoutAdmin()") Đăng xuất
+      main.col-md-9.col-lg-10.p-4
+        .d-flex.flex-wrap.justify-content-between.align-items-center.mb-4.gap-2
+          h4.fw-bold.m-0 Điều phối yêu cầu thu gom
+          select#statusFilter.form-select(style="max-width: 220px;" onchange="loadRequests()")
+            option(value="") Tất cả trạng thái
+            option(value="pending") Chờ xử lý (pending)
+            option(value="assigned") Đã phân công (assigned)
+            option(value="completed") Hoàn thành (completed)
+            option(value="cancelled") Đã hủy (cancelled)
+
+        .card.border-0.shadow-sm.p-3
+          .table-responsive
+            table.table.table-hover.align-middle.mb-0
+              thead.table-light
+                tr
+                  th Người gửi
+                  th Địa chỉ lấy rác
+                  th Loại rác ước tính
+                  th Khối lượng dự kiến
+                  th Ảnh
+                  th Trạng thái
+                  th Phân công
+              tbody#requestsTableBody
+                tr
+                  td.text-center.text-muted(colspan="7") Đang tải dữ liệu...
+
+  .modal.fade#assignModal(tabindex="-1")
+    .modal-dialog
+      .modal-content
+        .modal-header
+          h5.modal-title Phân công tuyến & nhân viên
+          button.btn-close(type="button" data-bs-dismiss="modal")
+        form#assignForm
+          .modal-body
+            input#assignRequestId(type="hidden")
+            .mb-3
+              label.form-label Lịch tuyến (routeId) *
+              input#assignRouteId.form-control(type="text" required placeholder="ObjectId tuyến")
+            .mb-3
+              label.form-label Nhân viên thu gom (collectorId) *
+              input#assignCollectorId.form-control(type="text" required placeholder="ObjectId nhân viên")
+          .modal-footer
+            button.btn.btn-secondary(type="button" data-bs-dismiss="modal") Hủy
+            button.btn.btn-success(type="submit") Xác nhận phân công
+
+  script.
+    if (!getToken()) window.location.href = '/login';
+    let assignModalInstance;
+
+    function openAssignModal(reqId) {
+      document.getElementById('assignRequestId').value = reqId;
+      assignModalInstance.show();
+    }
+
+    async function loadRequests() {
+      const status = encodeURIComponent(document.getElementById('statusFilter').value);
+      const tbody = document.getElementById('requestsTableBody');
+      try {
+        const res = await apiFetch(`/api/requests?status=${status}`);
+        if (!res.data.length) {
+          tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">Không có yêu cầu nào</td></tr>';
+          return;
+        }
+        tbody.innerHTML = res.data.map((item) => `
+          <tr>
+            <td class="fw-semibold">${item.citizenId ? item.citizenId.fullName : 'Người dân'}</td>
+            <td>${item.pickupAddress}</td>
+            <td>${(item.estimatedCategories || []).join(', ')}</td>
+            <td>${item.estimatedWeightKg} kg</td>
+            <td>${item.citizenImageUrl ? `<img src="${item.citizenImageUrl}" style="width:48px;height:48px;object-fit:cover;border-radius:6px;">` : '<span class="text-muted small">Không có</span>'}</td>
+            <td><span class="badge bg-${item.status === 'completed' ? 'success' : item.status === 'assigned' ? 'primary' : item.status === 'pending' ? 'warning text-dark' : 'secondary'}">${item.status}</span></td>
+            <td><button class="btn btn-sm btn-success" onclick="openAssignModal('${item._id}')">Điều phối</button></td>
+          </tr>`).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger">${err.message}</td></tr>`;
+      }
+    }
+
+    document.getElementById('assignForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('assignRequestId').value;
+      try {
+        await apiFetch(`/api/requests/${id}/assign`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            routeId: document.getElementById('assignRouteId').value.trim(),
+            collectorId: document.getElementById('assignCollectorId').value.trim(),
+          }),
+        });
+        assignModalInstance.hide();
+        loadRequests();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+
+    document.addEventListener('DOMContentLoaded', () => {
+      assignModalInstance = new bootstrap.Modal(document.getElementById('assignModal'));
+      loadRequests();
+    });

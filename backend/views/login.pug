@@ -1,0 +1,43 @@
+extends layout
+
+block content
+  .container.d-flex.align-items-center.justify-content-center(style="min-height: 100vh;")
+    .card.shadow-sm.p-4(style="max-width: 400px; width: 100%;")
+      h4.text-success.fw-bold.text-center.mb-1 Waste Collect
+      p.text-muted.text-center.small.mb-4 Cổng quản lý thu gom tái chế
+      #alertBox.alert.alert-danger.d-none
+      form#loginForm
+        .mb-3
+          label.form-label Email quản trị
+          input#email.form-control(type="email" required placeholder="admin@wastecollect.vn")
+        .mb-3
+          label.form-label Mật khẩu
+          input#password.form-control(type="password" required placeholder="••••••••")
+        button.btn.btn-success.w-100(type="submit") Đăng nhập
+  script.
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const alertBox = document.getElementById('alertBox');
+      alertBox.classList.add('d-none');
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: document.getElementById('email').value.trim(),
+            password: document.getElementById('password').value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Đăng nhập thất bại');
+        if (data.user.role !== 'admin') {
+          throw new Error('Chỉ tài khoản quản trị (admin) mới được truy cập Website');
+        }
+        localStorage.setItem('wc_token', data.token);
+        localStorage.setItem('wc_user', JSON.stringify(data.user));
+        window.location.href = '/dashboard';
+      } catch (err) {
+        alertBox.textContent = err.message;
+        alertBox.classList.remove('d-none');
+      }
+    });

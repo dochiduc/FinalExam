@@ -1,0 +1,78 @@
+extends layout
+
+block content
+  .container-fluid
+    .row
+      nav.col-md-3.col-lg-2.sidebar.p-3
+        h5.fw-bold.mb-4 Waste Collect
+        a(href="/dashboard") Tổng quan
+        a(href="/points") Điểm thu gom
+        a(href="/routes") Lịch tuyến
+        a(href="/requests") Yêu cầu thu gom
+        a.active(href="/records") Khối lượng & Thống kê
+        hr.border-light
+        button.btn.btn-outline-light.btn-sm.w-100(onclick="logoutAdmin()") Đăng xuất
+      main.col-md-9.col-lg-10.p-4
+        .d-flex.justify-content-between.align-items-center.mb-4
+          h4.fw-bold.m-0 Biên bản xác nhận khối lượng thực tế
+          button.btn.btn-outline-success(onclick="exportCsv()") Xuất CSV
+
+        .card.border-0.shadow-sm.p-3
+          .table-responsive
+            table.table.table-hover.align-middle.mb-0#recordsTable
+              thead.table-light
+                tr
+                  th Thời gian xác nhận
+                  th Nhân viên cân/thu
+                  th Chi tiết loại & khối lượng
+                  th Tổng khối lượng (kg)
+                  th Ảnh xác nhận
+              tbody#recordsTableBody
+                tr
+                  td.text-center.text-muted(colspan="5") Đang tải dữ liệu...
+
+  script.
+    if (!getToken()) window.location.href = '/login';
+    let cachedRecords = [];
+
+    function exportCsv() {
+      if (!cachedRecords.length) return alert('Không có dữ liệu để xuất');
+      const rows = [['RecordId', 'Collector', 'TotalWeightKg', 'ConfirmedAt']];
+      cachedRecords.forEach((r) => {
+        rows.push([
+          r._id,
+          r.collectorId ? r.collectorId.fullName : '',
+          r.totalWeightKg,
+          new Date(r.confirmedAt).toISOString(),
+        ]);
+      });
+      const csv = rows.map((row) => row.join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'waste-records.csv';
+      a.click();
+    }
+
+    (async () => {
+      const tbody = document.getElementById('recordsTableBody');
+      try {
+        const res = await apiFetch('/api/records');
+        cachedRecords = res.data || [];
+        if (!cachedRecords.length) {
+          tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Chưa có biên bản xác nhận nào</td></tr>';
+          return;
+        }
+        tbody.innerHTML = cachedRecords.map((r) => `
+          <tr>
+            <td>${new Date(r.confirmedAt).toLocaleString('vi-VN')}</td>
+            <td>${r.collectorId ? r.collectorId.fullName : 'Nhân viên'}</td>
+            <td>${(r.items || []).map((i) => `${i.category}: ${i.weightKg}kg`).join(', ')}</td>
+            <td class="fw-bold text-success">${r.totalWeightKg} kg</td>
+            <td>${r.proofImageUrl ? `<img src="${r.proofImageUrl}" style="width:48px;height:48px;object-fit:cover;border-radius:6px;">` : '<span class="text-muted small">Không có</span>'}</td>
+          </tr>`).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center text-danger">${err.message}</td></tr>`;
+      }
+    })();

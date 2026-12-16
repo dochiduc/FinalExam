@@ -1,0 +1,212 @@
+﻿extends layout
+
+block content
+  .container-fluid
+    .row
+      nav.col-md-3.col-lg-2.sidebar.p-3
+        h5.fw-bold.mb-4 Waste Collect
+        a(href="/dashboard") Tổng quan
+        a.active(href="/points") Điểm thu gom
+        a(href="/routes") Lịch tuyến
+        a(href="/requests") Yêu cầu thu gom
+        a(href="/records") Khối lượng & Thống kê
+        hr.border-light
+        button.btn.btn-outline-light.btn-sm.w-100(type="button" onclick="logoutAdmin()") Đăng xuất
+      main.col-md-9.col-lg-10.p-4
+        .d-flex.flex-wrap.justify-content-between.align-items-center.mb-4.gap-2
+          h4.fw-bold.m-0 Quản lý điểm thu gom
+          button.btn.btn-success#btnAddPoint(type="button") + Thêm điểm thu gom
+
+        #msgBox.alert.d-none
+
+        .card.border-0.shadow-sm.p-4.mb-4.d-none#pointFormCard
+          h5.fw-bold.mb-3#pointFormTitle Thêm điểm thu gom mới
+          form#pointForm
+            input#pointId(type="hidden")
+            .row.g-3
+              .col-md-6
+                label.form-label Tên điểm thu gom *
+                input#pointName.form-control(type="text" required placeholder="VD: Điểm thu gom Phước Long")
+              .col-md-6
+                label.form-label Khu vực / Quận *
+                input#pointDistrict.form-control(type="text" required placeholder="VD: Nha Trang")
+              .col-12
+                label.form-label Địa chỉ *
+                input#pointAddress.form-control(type="text" required placeholder="VD: 24 Phước Long, Nha Trang")
+              .col-md-6
+                label.form-label Loại rác tiếp nhận (plastic, paper, metal, ewaste)
+                input#pointTypes.form-control(type="text" value="plastic, paper, metal, ewaste")
+              .col-md-3
+                label.form-label Sức chứa (kg)
+                input#pointCapacity.form-control(type="number" value="500" min="1")
+              .col-md-3
+                label.form-label Trạng thái
+                select#pointStatus.form-select
+                  option(value="active") active
+                  option(value="full") full
+                  option(value="maintenance") maintenance
+            .mt-3.d-flex.gap-2
+              button.btn.btn-success(type="submit") Lưu điểm thu gom
+              button.btn.btn-secondary#btnCancelPoint(type="button") Hủy
+
+        .card.border-0.shadow-sm.p-3.mb-4
+          .row.g-2
+            .col-md-5
+              input#searchInput.form-control(type="text" placeholder="Tìm theo tên hoặc địa chỉ...")
+            .col-md-4
+              input#districtFilter.form-control(type="text" placeholder="Lọc theo khu vực/quận...")
+            .col-md-3
+              button.btn.btn-outline-success.w-100#btnFilterPoints(type="button") Tìm / Lọc
+
+        .card.border-0.shadow-sm.p-3
+          .table-responsive
+            table.table.table-hover.align-middle.mb-0
+              thead.table-light
+                tr
+                  th Tên điểm
+                  th Khu vực
+                  th Địa chỉ
+                  th Loại rác nhận
+                  th Sức chứa (kg)
+                  th Trạng thái
+                  th Thao tác
+              tbody#pointsTableBody
+                tr
+                  td.text-center.text-muted(colspan="7") Đang tải dữ liệu...
+
+  script.
+    if (!getToken()) { window.location.href = '/login'; }
+    var pointsCache = [];
+
+    function showMsg(text, type) {
+      var box = document.getElementById('msgBox');
+      box.className = 'alert alert-' + (type || 'success');
+      box.textContent = text;
+    }
+
+    function openPointForm(item) {
+      var card = document.getElementById('pointFormCard');
+      card.classList.remove('d-none');
+      if (item) {
+        document.getElementById('pointFormTitle').textContent = 'Cập nhật điểm thu gom';
+        document.getElementById('pointId').value = item._id;
+        document.getElementById('pointName').value = item.name || '';
+        document.getElementById('pointDistrict').value = item.district || '';
+        document.getElementById('pointAddress').value = item.address || '';
+        document.getElementById('pointTypes').value = (item.acceptedTypes || []).join(', ');
+        document.getElementById('pointCapacity').value = item.capacityKg || 500;
+        document.getElementById('pointStatus').value = item.status || 'active';
+      } else {
+        document.getElementById('pointFormTitle').textContent = 'Thêm điểm thu gom mới';
+        document.getElementById('pointId').value = '';
+        document.getElementById('pointForm').reset();
+        document.getElementById('pointTypes').value = 'plastic, paper, metal, ewaste';
+        document.getElementById('pointCapacity').value = '500';
+        document.getElementById('pointStatus').value = 'active';
+      }
+      document.getElementById('pointName').focus();
+    }
+
+    function closePointForm() {
+      document.getElementById('pointFormCard').classList.add('d-none');
+      document.getElementById('pointForm').reset();
+      document.getElementById('pointId').value = '';
+    }
+
+    function editPointById(id) {
+      for (var i = 0; i < pointsCache.length; i++) {
+        if (pointsCache[i]._id === id) {
+          openPointForm(pointsCache[i]);
+          return;
+        }
+      }
+    }
+
+    async function deletePointById(id) {
+      if (!confirm('Xóa điểm thu gom này?')) return;
+      try {
+        await apiFetch('/api/points/' + id, { method: 'DELETE' });
+        showMsg('Đã xóa điểm thu gom.', 'success');
+        await loadPoints();
+      } catch (err) {
+        showMsg(err.message, 'danger');
+      }
+    }
+
+    async function loadPoints() {
+      var search = encodeURIComponent(document.getElementById('searchInput').value.trim());
+      var district = encodeURIComponent(document.getElementById('districtFilter').value.trim());
+      var tbody = document.getElementById('pointsTableBody');
+      try {
+        var res = await apiFetch('/api/points?search=' + search + '&district=' + district);
+        pointsCache = res.data || [];
+        if (!pointsCache.length) {
+          tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">Không có điểm thu gom nào</td></tr>';
+          return;
+        }
+        var html = '';
+        for (var i = 0; i < pointsCache.length; i++) {
+          var p = pointsCache[i];
+          var badge = p.status === 'active' ? 'success' : (p.status === 'full' ? 'warning text-dark' : 'secondary');
+          html += '<tr>' +
+            '<td class="fw-semibold">' + (p.name || '') + '</td>' +
+            '<td>' + (p.district || '') + '</td>' +
+            '<td>' + (p.address || '') + '</td>' +
+            '<td>' + (p.acceptedTypes || []).join(', ') + '</td>' +
+            '<td>' + (p.capacityKg || 0) + '</td>' +
+            '<td><span class="badge bg-' + badge + '">' + (p.status || 'active') + '</span></td>' +
+            '<td>' +
+              '<button class="btn btn-sm btn-outline-primary me-1" type="button" onclick="editPointById(\'' + p._id + '\')">Sửa</button>' +
+              '<button class="btn btn-sm btn-outline-danger" type="button" onclick="deletePointById(\'' + p._id + '\')">Xóa</button>' +
+            '</td>' +
+          '</tr>';
+        }
+        tbody.innerHTML = html;
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger">' + err.message + '</td></tr>';
+      }
+    }
+
+    document.getElementById('btnAddPoint').addEventListener('click', function () { openPointForm(null); });
+    document.getElementById('btnCancelPoint').addEventListener('click', closePointForm);
+    document.getElementById('btnFilterPoints').addEventListener('click', loadPoints);
+    document.getElementById('searchInput').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); loadPoints(); }
+    });
+    document.getElementById('districtFilter').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); loadPoints(); }
+    });
+
+    document.getElementById('pointForm').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var id = document.getElementById('pointId').value;
+      var rawTypes = document.getElementById('pointTypes').value.split(',');
+      var types = [];
+      for (var i = 0; i < rawTypes.length; i++) {
+        var t = rawTypes[i].trim();
+        if (t) types.push(t);
+      }
+      var payload = {
+        name: document.getElementById('pointName').value.trim(),
+        district: document.getElementById('pointDistrict').value.trim(),
+        address: document.getElementById('pointAddress').value.trim(),
+        acceptedTypes: types.length ? types : ['plastic', 'paper'],
+        capacityKg: Number(document.getElementById('pointCapacity').value) || 500,
+        status: document.getElementById('pointStatus').value
+      };
+      try {
+        if (id) {
+          await apiFetch('/api/points/' + id, { method: 'PUT', body: JSON.stringify(payload) });
+          showMsg('Cập nhật điểm thu gom thành công!', 'success');
+        } else {
+          await apiFetch('/api/points', { method: 'POST', body: JSON.stringify(payload) });
+          showMsg('Tạo điểm thu gom mới thành công!', 'success');
+        }
+        closePointForm();
+        await loadPoints();
+      } catch (err) {
+        showMsg(err.message, 'danger');
+      }
+    });
+
+    loadPoints();

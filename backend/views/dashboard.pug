@@ -1,0 +1,62 @@
+extends layout
+
+block content
+  .container-fluid
+    .row
+      nav.col-md-3.col-lg-2.sidebar.p-3
+        h5.fw-bold.mb-4 Waste Collect
+        a.active(href="/dashboard") Tổng quan
+        a(href="/points") Điểm thu gom
+        a(href="/routes") Lịch tuyến
+        a(href="/requests") Yêu cầu thu gom
+        a(href="/records") Khối lượng & Thống kê
+        hr.border-light
+        button.btn.btn-outline-light.btn-sm.w-100(onclick="logoutAdmin()") Đăng xuất
+      main.col-md-9.col-lg-10.p-4
+        h4.fw-bold.mb-4 Tổng quan thu gom tái chế
+        .row.g-3.mb-4
+          .col-sm-6.col-xl-3
+            .card.border-0.shadow-sm.p-3
+              .text-muted.small Tổng khối lượng (kg)
+              h3#totalWaste.fw-bold.text-success.mt-1 0
+          .col-sm-6.col-xl-3
+            .card.border-0.shadow-sm.p-3
+              .text-muted.small Yêu cầu chờ xử lý
+              h3#pendingCount.fw-bold.text-warning.mt-1 0
+          .col-sm-6.col-xl-3
+            .card.border-0.shadow-sm.p-3
+              .text-muted.small Đã hoàn thành
+              h3#completedCount.fw-bold.text-primary.mt-1 0
+          .col-sm-6.col-xl-3
+            .card.border-0.shadow-sm.p-3
+              .text-muted.small Điểm thu gom
+              h3#pointsCount.fw-bold.text-dark.mt-1 0
+        .card.border-0.shadow-sm.p-4
+          h6.fw-bold.mb-3 Khối lượng theo loại rác tái chế (kg)
+          #categoryBreakdown.row.g-2
+  script.
+    if (!getToken()) window.location.href = '/login';
+    const labelMap = { plastic: 'Nhựa', paper: 'Giấy', metal: 'Kim loại', ewaste: 'Điện tử' };
+    (async () => {
+      try {
+        const res = await apiFetch('/api/dashboard/stats');
+        const { totalWasteKg, pendingRequests, completedRequests, totalPoints, byCategory } = res.data;
+        document.getElementById('totalWaste').textContent = totalWasteKg;
+        document.getElementById('pendingCount').textContent = pendingRequests;
+        document.getElementById('completedCount').textContent = completedRequests;
+        document.getElementById('pointsCount').textContent = totalPoints;
+
+        const container = document.getElementById('categoryBreakdown');
+        container.innerHTML = byCategory.length
+          ? byCategory.map((item) => `
+              <div class="col-6 col-md-3">
+                <div class="p-3 rounded bg-light border">
+                  <div class="small text-muted">${labelMap[item._id] || item._id}</div>
+                  <div class="fs-5 fw-bold text-success">${item.weightKg} kg</div>
+                </div>
+              </div>`).join('')
+          : '<div class="text-muted">Chưa có dữ liệu khối lượng xác nhận.</div>';
+      } catch (err) {
+        console.error(err);
+      }
+    })();

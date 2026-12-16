@@ -1,0 +1,184 @@
+﻿extends layout
+
+block content
+  .container-fluid
+    .row
+      nav.col-md-3.col-lg-2.sidebar.p-3
+        h5.fw-bold.mb-4 Waste Collect
+        a(href="/dashboard") Tổng quan
+        a(href="/points") Điểm thu gom
+        a.active(href="/routes") Lịch tuyến
+        a(href="/requests") Yêu cầu thu gom
+        a(href="/records") Khối lượng & Thống kê
+        hr.border-light
+        button.btn.btn-outline-light.btn-sm.w-100(type="button" onclick="logoutAdmin()") Đăng xuất
+      main.col-md-9.col-lg-10.p-4
+        .d-flex.flex-wrap.justify-content-between.align-items-center.mb-4.gap-2
+          h4.fw-bold.m-0 Quản lý lịch tuyến thu gom
+          button.btn.btn-success#btnAddRoute(type="button") + Tạo lịch tuyến
+
+        #msgBox.alert.d-none
+
+        .card.border-0.shadow-sm.p-3
+          .table-responsive
+            table.table.table-hover.align-middle.mb-0
+              thead.table-light
+                tr
+                  th Mã tuyến
+                  th Tên tuyến
+                  th Điểm tập kết
+                  th Nhân viên phụ trách
+                  th Ngày chạy
+                  th Khung giờ
+                  th Trạng thái
+                  th Thao tác
+              tbody#routesTableBody
+                tr
+                  td.text-center.text-muted(colspan="8") Đang tải dữ liệu...
+
+  .modal.fade#routeModal(tabindex="-1")
+    .modal-dialog
+      .modal-content
+        .modal-header
+          h5.modal-title Tạo lịch tuyến mới
+          button.btn-close(type="button" data-bs-dismiss="modal")
+        form#routeForm
+          .modal-body
+            .mb-3
+              label.form-label Mã tuyến *
+              input#routeCode.form-control(type="text" required placeholder="VD: T02-NT")
+            .mb-3
+              label.form-label Tên tuyến *
+              input#routeName.form-control(type="text" required placeholder="VD: Tuyến Nam Nha Trang - Chiều")
+            .mb-3
+              label.form-label Điểm thu gom *
+              select#pointSelect.form-select(required)
+                option(value="") -- Chọn điểm thu gom --
+            .mb-3
+              label.form-label Nhân viên thu gom *
+              select#collectorSelect.form-select(required)
+                option(value="") -- Chọn nhân viên thu gom --
+            .row.g-2
+              .col-6
+                label.form-label Ngày chạy *
+                input#scheduleDate.form-control(type="date" required)
+              .col-6
+                label.form-label Khung giờ
+                input#timeSlot.form-control(type="text" value="07:30 - 11:30")
+          .modal-footer
+            button.btn.btn-secondary(type="button" data-bs-dismiss="modal") Hủy
+            button.btn.btn-success(type="submit") Lưu tuyến
+
+  script.
+    if (!getToken()) { window.location.href = '/login'; }
+    var routeModalInst = null;
+
+    function showMsg(text, type) {
+      var box = document.getElementById('msgBox');
+      box.className = 'alert alert-' + (type || 'success');
+      box.textContent = text;
+    }
+
+    function getRouteModal() {
+      if (!routeModalInst) {
+        routeModalInst = bootstrap.Modal.getOrCreateInstance(document.getElementById('routeModal'));
+      }
+      return routeModalInst;
+    }
+
+    async function loadDropdowns() {
+      var pointsRes = await apiFetch('/api/points');
+      var collectorsRes = await apiFetch('/api/users?role=collector');
+
+      var pOpts = '<option value="">-- Chọn điểm thu gom --</option>';
+      var pList = pointsRes.data || [];
+      for (var i = 0; i < pList.length; i++) {
+        pOpts += '<option value="' + pList[i]._id + '">' + pList[i].name + ' (' + pList[i].district + ')</option>';
+      }
+      document.getElementById('pointSelect').innerHTML = pOpts;
+
+      var cOpts = '<option value="">-- Chọn nhân viên thu gom --</option>';
+      var cList = collectorsRes.data || [];
+      for (var j = 0; j < cList.length; j++) {
+        cOpts += '<option value="' + cList[j]._id + '">' + cList[j].fullName + ' - ' + cList[j].email + '</option>';
+      }
+      document.getElementById('collectorSelect').innerHTML = cOpts;
+    }
+
+    async function openCreateRoute() {
+      try {
+        document.getElementById('routeForm').reset();
+        document.getElementById('timeSlot').value = '07:30 - 11:30';
+        await loadDropdowns();
+        getRouteModal().show();
+      } catch (err) {
+        showMsg(err.message, 'danger');
+      }
+    }
+
+    async function deleteRoute(id) {
+      if (!confirm('Xóa lịch tuyến này?')) return;
+      try {
+        await apiFetch('/api/routes/' + id, { method: 'DELETE' });
+        showMsg('Đã xóa lịch tuyến.', 'success');
+        await loadRoutes();
+      } catch (err) {
+        showMsg(err.message, 'danger');
+      }
+    }
+
+    async function loadRoutes() {
+      var tbody = document.getElementById('routesTableBody');
+      try {
+        var res = await apiFetch('/api/routes');
+        var list = res.data || [];
+        if (!list.length) {
+          tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted">Chưa có lịch tuyến nào</td></tr>';
+          return;
+        }
+        var html = '';
+        for (var i = 0; i < list.length; i++) {
+          var r = list[i];
+          var pointName = (r.pointId && r.pointId.name) ? r.pointId.name : (r.pointId || '');
+          var collectorName = (r.collectorId && r.collectorId.fullName) ? r.collectorId.fullName : (r.collectorId || '');
+          html += '<tr>' +
+            '<td class="fw-semibold">' + r.routeCode + '</td>' +
+            '<td>' + r.routeName + '</td>' +
+            '<td>' + pointName + '</td>' +
+            '<td>' + collectorName + '</td>' +
+            '<td>' + new Date(r.scheduleDate).toLocaleDateString('vi-VN') + '</td>' +
+            '<td>' + r.timeSlot + '</td>' +
+            '<td><span class="badge bg-info text-dark">' + r.status + '</span></td>' +
+            '<td><button class="btn btn-sm btn-outline-danger" type="button" onclick="deleteRoute(\'' + r._id + '\')">Xóa</button></td>' +
+          '</tr>';
+        }
+        tbody.innerHTML = html;
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">' + err.message + '</td></tr>';
+      }
+    }
+
+    document.getElementById('btnAddRoute').addEventListener('click', openCreateRoute);
+    document.getElementById('routeForm').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      try {
+        await apiFetch('/api/routes', {
+          method: 'POST',
+          body: JSON.stringify({
+            routeCode: document.getElementById('routeCode').value.trim(),
+            routeName: document.getElementById('routeName').value.trim(),
+            pointId: document.getElementById('pointSelect').value,
+            collectorId: document.getElementById('collectorSelect').value,
+            scheduleDate: document.getElementById('scheduleDate').value,
+            timeSlot: document.getElementById('timeSlot').value.trim()
+          })
+        });
+        getRouteModal().hide();
+        showMsg('Tạo lịch tuyến thành công!', 'success');
+        await loadRoutes();
+      } catch (err) {
+        showMsg(err.message, 'danger');
+      }
+    });
+
+    loadRoutes();
